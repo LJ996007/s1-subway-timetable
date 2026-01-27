@@ -1,14 +1,3 @@
----
-AIGC:
-    ContentProducer: Minimax Agent AI
-    ContentPropagator: Minimax Agent AI
-    Label: AIGC
-    ProduceID: "00000000000000000000000000000000"
-    PropagateID: "00000000000000000000000000000000"
-    ReservedCode1: 30460221008f59b61472a8d98340c0da38829ca5c0328b4e85dcd5e7de78b1041d716f1b9e022100ceb1ced7771d1b68a64b503722b2e539da9de2d51e390e852e86610da3561837
-    ReservedCode2: 3045022014acf89821b952810e57ec65e60fcde10c5cbf60425baca1c7837a57d4452641022100a9cb4873ebba5b25b6161e6c76e0ad5d24dcaa4e547fee9418c81fed02d7d437
----
-
 # React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
