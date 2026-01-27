@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/apple-touch-icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.svg" />
+    <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon.svg" />
+    <link rel="apple-touch-icon" sizes="167x167" href="/apple-touch-icon.svg" />
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="description" content="北京S1地铁实时列车时刻查询 - 快速查看下一趟列车到站时间和等待时长" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="S1地铁" />
+    <title>北京S1地铁 - 实时时刻表</title>
+    <style>
+      /* 加载动画 */
+      .loading-screen {
+        position: fixed;
+        inset: 0;
+        background: linear-gradient(135deg, #0f172a 0%, #1e40af 50%, #0f172a 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+        transition: opacity 0.5s ease, visibility 0.5s ease;
+      }
+      
+      .loading-screen.hidden {
+        opacity: 0;
+        visibility: hidden;
+      }
+      
+      .loading-content {
+        text-align: center;
+        color: white;
+      }
+      
+      .loading-icon {
+        font-size: 5rem;
+        margin-bottom: 1rem;
+        filter: drop-shadow(0 4px 8px rgba(0,0,0,0.3));
+      }
+      
+      .loading-text {
+        margin-top: 1rem;
+        font-size: 1.25rem;
+        opacity: 0.9;
+        font-weight: 500;
+      }
+      
+      .loading-subtext {
+        margin-top: 0.5rem;
+        font-size: 0.875rem;
+        opacity: 0.6;
+      }
+      
+      /* PWA 安装提示 */
+      .install-prompt {
+        display: none;
+      }
+      
+      @media (display-mode: standalone) {
+        .loading-screen {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- 加载屏幕 -->
+    <div class="loading-screen" id="loadingScreen">
+      <div class="loading-content">
+        <div class="loading-icon">
+          <svg width="100" height="100" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="iconGradient2" x1="0" y1="0" x2="180" y2="180" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#3b82f6"/>
+                <stop offset="100%" stop-color="#1d4ed8"/>
+              </linearGradient>
+              <filter id="shadow2" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#000" flood-opacity="0.3"/>
+              </filter>
+            </defs>
+            <rect width="180" height="180" rx="40" fill="url(#iconGradient2)" filter="url(#shadow2)"/>
+            <g transform="translate(35, 45)" fill="white">
+              <rect x="0" y="15" width="110" height="70" rx="12" fill="white"/>
+              <rect x="12" y="25" width="20" height="28" rx="5" fill="#1d4ed8"/>
+              <rect x="45" y="25" width="20" height="28" rx="5" fill="#1d4ed8"/>
+              <rect x="78" y="25" width="20" height="28" rx="5" fill="#1d4ed8"/>
+              <line x1="55" y1="15" x2="55" y2="85" stroke="#1d4ed8" stroke-width="4"/>
+              <circle cx="15" cy="72" r="6" fill="#fcd34d"/>
+              <circle cx="95" cy="72" r="6" fill="#fcd34d"/>
+              <line x1="90" y1="15" x2="90" y2="2" stroke="white" stroke-width="3"/>
+              <circle cx="90" cy="2" r="4" fill="white"/>
+              <rect x="25" y="85" width="8" height="10" rx="4" fill="#1d4ed8"/>
+              <rect x="77" y="85" width="8" height="10" rx="4" fill="#1d4ed8"/>
+            </g>
+          </svg>
+        </div>
+        <div class="loading-text">S1地铁</div>
+        <div class="loading-subtext">实时时刻查询</div>
+      </div>
+    </div>
+    
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // 隐藏加载屏幕
+      window.addEventListener('load', () => {
+        setTimeout(() => {
+          document.getElementById('loadingScreen').classList.add('hidden');
+        }, 800);
+      });
+      
+      // Service Worker 注册
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          // PWA 支持已启用
+        });
+      }
+    </script>
+  </body>
+</html>
