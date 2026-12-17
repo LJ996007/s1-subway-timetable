@@ -91,10 +91,9 @@ function App() {
       const screenH = window.screen?.height ?? 0;
       const gap = screenH - visibleH;
 
-      // 独立模式下 100dvh 会少算一个状态栏高度：差值 ≈ safe-area-inset-top 时补上
-      if (insetTop > 0 && Math.abs(gap - insetTop) <= 12) {
-        root.style.setProperty('--app-height', `calc(100dvh + ${insetTop}px)`);
-      } else if (gap > 2 && gap <= 120) {
+      // 独立模式下没有浏览器工具栏，屏幕高度就是应用可用高度。
+      // 100dvh 若比屏幕高度短一截（少算状态栏），直接用屏幕高度补齐。
+      if (gap > 2 && gap <= 120) {
         root.style.setProperty('--app-height', `${screenH}px`);
       } else {
         root.style.removeProperty('--app-height');
