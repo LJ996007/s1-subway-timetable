@@ -61,6 +61,45 @@ function App() {
   const [selectedStation, setSelectedStation] = useState<StationId>(() => getDefaultStation(new Date()));
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [showInstallHint, setShowInstallHint] = useState(false);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+
+  // 主屏 PWA 没有地址栏，无法手动刷新：定期比对 /version.json，有新版本就提示刷新
+  useEffect(() => {
+    let cancelled = false;
+    const checkVersion = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { id?: string };
+        if (!cancelled && data.id && data.id !== __BUILD_ID__) setUpdateAvailable(true);
+      } catch {
+        // 离线或网络异常时忽略，下次再查
+      }
+    };
+
+    checkVersion();
+    const timer = setInterval(checkVersion, 5 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkVersion();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, []);
+
+  // 带版本参数跳转，绕过 iOS 对旧文档的缓存
+  const applyUpdate = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', Date.now().toString(36));
+    window.location.replace(url.toString());
+  };
 
   // iOS Safari（非主屏幕模式）显示“添加到主屏幕”提示
   useEffect(() => {
@@ -162,6 +201,21 @@ function App() {
       </div>
 
       <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 py-5 sm:py-8">
+        {/* 新版本提示：占用自身高度，不遮挡内容 */}
+        {updateAvailable && (
+          <button
+            type="button"
+            onClick={applyUpdate}
+            className="mb-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-500/90 px-4 py-2.5 text-[13px] font-medium text-white shadow-lg shadow-blue-950/40 ring-1 ring-white/25 transition active:scale-[0.99] hover:bg-blue-400"
+          >
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-white" />
+            </span>
+            发现新版本 · 点此刷新
+          </button>
+        )}
+
         {/* 顶栏：品牌 + 当前时间 */}
         <header className="mb-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
