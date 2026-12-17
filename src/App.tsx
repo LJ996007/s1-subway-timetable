@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Clock, Train, MapPin, AlertCircle, ArrowRight } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, ArrowRight, Smartphone, Train, X } from 'lucide-react';
 import { S1_TIMETABLE, getDayType, getNextTrain, formatTime, getTimePeriodLabel } from './data/timetable';
+import type { DayType } from './data/timetable';
 import './App.css';
 
 type StationId = string;
@@ -18,299 +19,313 @@ interface TrainInfo {
   waitTime: string;
   minutes: number;
   trainNumber: number;
-  missedWaitTime: string | null;
+  missedWaitTime: string;
+  nextTrainAt: number;
 }
 
+const STATIONS: Station[] = [
+  { id: 'jinanqiao', name: '金安桥站', direction: 'toStoneFactory', directionLabel: '往石厂方向' },
+  { id: 'qiaohuying', name: '桥户营站', direction: 'toApplePark', directionLabel: '往苹果园方向' },
+];
+
+// 默认站点：早上（4:00–12:00）打开 → 桥户营站；其余时间 → 金安桥站
+function getDefaultStation(now: Date): StationId {
+  const hour = now.getHours();
+  return hour >= 4 && hour < 12 ? 'qiaohuying' : 'jinanqiao';
+}
+
+function formatWaitTime(waitMinutes: number): string {
+  if (waitMinutes < 1) return '即将到站';
+  if (waitMinutes < 60) return `${waitMinutes} 分钟`;
+  const hours = Math.floor(waitMinutes / 60);
+  const mins = waitMinutes % 60;
+  return mins === 0 ? `${hours} 小时` : `${hours} 小时 ${mins} 分钟`;
+}
+
+function formatClock(totalMinutes: number): string {
+  const h = Math.floor(totalMinutes / 60) % 24;
+  const m = totalMinutes % 60;
+  return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+}
+
+function getWaitLevel(minutes: number) {
+  if (minutes <= 2) return { level: '很快', cls: 'bg-emerald-400 text-emerald-950' };
+  if (minutes <= 5) return { level: '较快', cls: 'bg-amber-300 text-amber-950' };
+  if (minutes <= 10) return { level: '正常', cls: 'bg-orange-400 text-orange-950' };
+  return { level: '较久', cls: 'bg-rose-400 text-rose-950' };
+}
+
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
 function App() {
-  const [selectedStation, setSelectedStation] = useState<StationId>('jinanqiao');
-  const [currentTime, setCurrentTime] = useState(new Date());
-  const [trainInfo, setTrainInfo] = useState<TrainInfo | null>(null);
-  const [countdown, setCountdown] = useState(0);
-  const [isExiting, setIsExiting] = useState(false);
+  const [selectedStation, setSelectedStation] = useState<StationId>(() => getDefaultStation(new Date()));
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [showInstallHint, setShowInstallHint] = useState(false);
 
-  // 站点列表 - 固定方向
-  const stations: Station[] = [
-    { 
-      id: 'jinanqiao', 
-      name: '金安桥站', 
-      direction: 'toStoneFactory', 
-      directionLabel: '往石厂方向' 
-    },
-    { 
-      id: 'qiaohuying', 
-      name: '桥户营站', 
-      direction: 'toApplePark', 
-      directionLabel: '往苹果园方向' 
-    },
-  ];
+  // iOS Safari（非主屏幕模式）显示“添加到主屏幕”提示
+  useEffect(() => {
+    const ua = navigator.userAgent;
+    const isIOS =
+      /iphone|ipad|ipod/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as unknown as { standalone?: boolean }).standalone === true;
+    const dismissed = localStorage.getItem('s1-install-hint-dismissed') === '1';
+    if (isIOS && !isStandalone && !dismissed) setShowInstallHint(true);
+  }, []);
 
-  // 获取当前选中站点的方向
-  const currentDirection = stations.find(s => s.id === selectedStation)?.direction || 'toStoneFactory';
-  const currentDirectionLabel = stations.find(s => s.id === selectedStation)?.directionLabel || '';
-  const currentDayType = getDayType(currentTime);
-  const currentDayLabel = currentDayType === 'weekday' ? '工作日' : '双休日';
-
-  const formatWaitTime = (waitMinutes: number) => {
-    if (waitMinutes < 1) return '即将到站';
-    if (waitMinutes < 60) return `${waitMinutes} 分钟`;
-    const hours = Math.floor(waitMinutes / 60);
-    const mins = waitMinutes % 60;
-    return `${hours} 小时 ${mins} 分钟`;
+  const dismissInstallHint = () => {
+    localStorage.setItem('s1-install-hint-dismissed', '1');
+    setShowInstallHint(false);
   };
 
-  // 更新时间
+  // 每秒刷新当前时间
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-
+    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  // 计算下一趟列车信息
-  const calculateTrainInfo = useCallback(() => {
-    const station = S1_TIMETABLE.find(s => s.stationId === selectedStation);
-    if (!station) return;
+  const station = STATIONS.find((s) => s.id === selectedStation) ?? STATIONS[0];
+  const currentDirection = station.direction;
+  const currentDirectionLabel = station.directionLabel;
+  const currentDayType: DayType = getDayType(currentTime);
+  const currentDayLabel = currentDayType === 'weekday' ? '工作日' : '双休日';
+  const timePeriod = getTimePeriodLabel(currentTime.getHours());
 
-    const timetable = station[currentDirection][currentDayType];
-    if (!timetable || timetable.length === 0) {
-      setTrainInfo(null);
-      setCountdown(0);
-      return;
-    }
+  const dateLabel = `${currentTime.getMonth() + 1}月${currentTime.getDate()}日 ${WEEKDAYS[currentTime.getDay()]}`;
+
+  // 下一趟列车 + 后续三班
+  const { trainInfo, upcoming } = useMemo(() => {
+    const entry = S1_TIMETABLE.find((s) => s.stationId === selectedStation);
+    const timetable = entry?.[currentDirection]?.[currentDayType] ?? [];
     const result = getNextTrain(currentTime, timetable);
 
-    if (result) {
-      const waitTime = result.waitMinutes;
-      const waitDisplay = formatWaitTime(waitTime);
-      const currentTotalMinutes = currentTime.getHours() * 60 + currentTime.getMinutes();
-      const nextTrain = timetable[result.trainIndex];
-      const followingTrain = timetable[result.trainIndex + 1];
-      let missedWaitTime: string | null = null;
-
-      if (nextTrain && followingTrain) {
-        const followingTotalMinutes = followingTrain.hours * 60 + followingTrain.minutes;
-        const missedWaitMinutes = followingTotalMinutes - currentTotalMinutes;
-        missedWaitTime = formatWaitTime(Math.max(missedWaitMinutes, 0));
-      } else {
-        missedWaitTime = '今日末班';
-      }
-
-      setTrainInfo({
-        time: formatTime(result.nextTime),
-        waitTime: waitDisplay,
-        minutes: waitTime,
-        trainNumber: result.trainIndex + 1,
-        missedWaitTime,
-      });
-      
-      setCountdown(waitTime * 60);
-      setIsExiting(false);
-    } else {
-      setTrainInfo(null);
-      setCountdown(0);
+    if (!result) {
+      return { trainInfo: null as TrainInfo | null, upcoming: [] as string[] };
     }
-  }, [selectedStation, currentDirection, currentDayType, currentTime]);
 
-  useEffect(() => {
-    calculateTrainInfo();
-  }, [calculateTrainInfo]);
+    const nextTrain = timetable[result.trainIndex];
+    const followingTrain = timetable[result.trainIndex + 1];
+    const currentTotalMinutes = currentTime.getHours() * 60 + currentTime.getMinutes();
 
-  // 倒计时效果
-  useEffect(() => {
-    if (countdown > 0) {
-      const timer = setInterval(() => {
-        setCountdown(prev => {
-          if (prev <= 1) {
-            calculateTrainInfo();
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
+    const missedWaitTime = followingTrain
+      ? formatWaitTime(Math.max(followingTrain.hours * 60 + followingTrain.minutes - currentTotalMinutes, 0))
+      : '今日末班';
 
-      return () => clearInterval(timer);
-    }
-  }, [countdown, calculateTrainInfo]);
+    const info: TrainInfo = {
+      time: formatTime(result.nextTime),
+      waitTime: formatWaitTime(result.waitMinutes),
+      minutes: result.waitMinutes,
+      trainNumber: result.trainIndex + 1,
+      missedWaitTime,
+      nextTrainAt: result.nextTime.getTime(),
+    };
 
-  // 倒计时显示格式化
+    const upcomingTimes = timetable
+      .slice(result.trainIndex + 1, result.trainIndex + 4)
+      .map((t) => formatClock(t.hours * 60 + t.minutes));
+
+    return { trainInfo: info, upcoming: upcomingTimes };
+  }, [currentTime, selectedStation, currentDirection, currentDayType]);
+
+  // 明日首班车（运营结束后显示）
+  const tomorrowFirst = useMemo(() => {
+    const entry = S1_TIMETABLE.find((s) => s.stationId === selectedStation);
+    const tomorrow = new Date(currentTime);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const first = entry?.[currentDirection]?.[getDayType(tomorrow)]?.[0];
+    return first ? formatClock(first.hours * 60 + first.minutes) : '--:--';
+  }, [selectedStation, currentDirection, currentTime]);
+
+  // 真正按秒递减的倒计时（由绝对到站时间推算，不再被每秒重置）
+  const countdownSeconds = trainInfo
+    ? Math.max(0, Math.floor((trainInfo.nextTrainAt - currentTime.getTime()) / 1000))
+    : 0;
+
   const formatCountdown = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // 获取当前时间段
-  const timePeriod = getTimePeriodLabel(currentTime.getHours());
-
-  // 等待时间等级
-  const getWaitLevel = (minutes: number) => {
-    if (minutes <= 2) return { level: '很快', color: 'text-emerald-700', bg: 'bg-emerald-500' };
-    if (minutes <= 5) return { level: '较快', color: 'text-amber-700', bg: 'bg-amber-500' };
-    if (minutes <= 10) return { level: '正常', color: 'text-orange-700', bg: 'bg-orange-500' };
-    return { level: '较久', color: 'text-rose-700', bg: 'bg-rose-500' };
-  };
-
   const waitLevel = trainInfo ? getWaitLevel(trainInfo.minutes) : null;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
-      {/* 背景动画 */}
-      <div className="fixed inset-0 overflow-hidden">
-        <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iMC4wMyI+PGNpcmNsZSBjeD0iMzAiIGN5PSIzMCIgcj0iMiIvPjwvZz48L2c+PC9zdmc+')] opacity-30"></div>
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl animate-pulse"></div>
-        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }}></div>
+    <div className="app-shell relative overflow-hidden bg-[#060b18] text-white">
+      {/* 背景光晕与点阵纹理 */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -left-24 -top-28 h-[26rem] w-[26rem] rounded-full bg-blue-500/25 blur-[110px]" />
+        <div className="absolute -right-28 top-1/3 h-[22rem] w-[22rem] rounded-full bg-indigo-500/20 blur-[110px]" />
+        <div className="absolute -bottom-24 left-1/4 h-[20rem] w-[20rem] rounded-full bg-sky-400/10 blur-[100px]" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.09)_1px,transparent_0)] bg-[length:22px_22px] opacity-60" />
       </div>
 
-      <div className="relative z-10 max-w-md mx-auto px-4 py-8">
-        {/* 标题 */}
-        <div className="text-center mb-6">
-          <h1 className="text-2xl font-bold text-white mb-1 flex items-center justify-center gap-2">
-            <Train className="w-6 h-6 text-blue-400" />
-            北京S1地铁
-          </h1>
-          <p className="text-slate-400 text-sm">实时列车时刻查询</p>
-        </div>
-
-        {/* 当前时间卡片 */}
-        <div className="bg-white/10 backdrop-blur-md rounded-2xl p-5 mb-5 border border-white/10">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Clock className="w-5 h-5 text-blue-400" />
-              <div>
-                <p className="text-slate-400 text-xs">当前时间</p>
-                <p className="text-2xl font-mono text-white font-medium">
-                  {formatTime(currentTime)}
-                </p>
-              </div>
+      <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 py-5 sm:py-8">
+        {/* 顶栏：品牌 + 当前时间 */}
+        <header className="mb-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 shadow-lg shadow-blue-950/50 ring-1 ring-white/20">
+              <Train className="h-5 w-5 text-white" />
             </div>
-            <div className="text-right">
-              <p className="text-blue-400 font-medium text-sm">{timePeriod}</p>
-              <p className="text-slate-400 text-xs">
-                {currentTime.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })}
-              </p>
+            <div>
+              <h1 className="text-[17px] font-bold leading-tight tracking-wide">北京S1地铁</h1>
+              <p className="mt-0.5 text-[11px] leading-tight text-slate-400">实时列车时刻</p>
             </div>
           </div>
-        </div>
+          <div className="text-right">
+            <p className="font-mono text-[22px] font-semibold leading-none tabular-nums">{formatTime(currentTime)}</p>
+            <p className="mt-1 text-[11px] text-slate-400">
+              {dateLabel} · <span className="text-blue-300">{timePeriod}</span>
+            </p>
+          </div>
+        </header>
 
-        {/* 站点选择 */}
-        <div className="bg-white/10 backdrop-blur-md rounded-2xl p-5 mb-5 border border-white/10">
-          <label className="block text-slate-400 text-xs mb-3 flex items-center">
-            <MapPin className="w-3 h-3 mr-1" />
-            选择地铁站
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            {stations.map(station => (
+        {/* 站点切换（分段控件） */}
+        <div className="mb-3 flex gap-1.5 rounded-2xl bg-white/[0.06] p-1.5 ring-1 ring-white/10">
+          {STATIONS.map((s) => {
+            const active = s.id === selectedStation;
+            return (
               <button
-                key={station.id}
-                onClick={() => setSelectedStation(station.id)}
-                className={`py-3 px-4 rounded-xl font-medium transition-all duration-300 ${
-                  selectedStation === station.id
-                    ? 'bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-lg shadow-blue-500/25'
-                    : 'bg-white/10 text-white hover:bg-white/20'
+                key={s.id}
+                type="button"
+                onClick={() => setSelectedStation(s.id)}
+                aria-pressed={active}
+                className={`flex-1 rounded-xl px-3 py-2.5 text-left transition-all duration-300 ${
+                  active
+                    ? 'bg-gradient-to-br from-blue-500 to-indigo-600 shadow-lg shadow-blue-950/40 ring-1 ring-white/20'
+                    : 'hover:bg-white/[0.06]'
                 }`}
               >
-                {station.name}
+                <span className={`block text-[15px] font-semibold leading-tight ${active ? 'text-white' : 'text-slate-200'}`}>
+                  {s.name}
+                </span>
+                <span className={`mt-1 flex items-center gap-1 text-[11px] leading-tight ${active ? 'text-blue-100/80' : 'text-slate-500'}`}>
+                  <ArrowRight className="h-3 w-3" />
+                  {s.directionLabel}
+                </span>
               </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
 
-        {/* 方向显示 */}
-        <div className="bg-gradient-to-r from-blue-500/20 to-indigo-500/20 backdrop-blur-md rounded-xl p-4 mb-5 border border-blue-500/30">
-          <div className="flex items-center justify-center gap-2">
-            <ArrowRight className="w-4 h-4 text-blue-300" />
-            <span className="text-blue-100 font-medium">{currentDirectionLabel}</span>
-            <span className="text-xs text-blue-100/80 border border-blue-300/40 px-2 py-0.5 rounded-full">
-              {currentDayLabel}
-            </span>
-          </div>
-        </div>
-
-        {/* 下一趟列车信息 */}
+        {/* 下一趟列车卡片 */}
         {trainInfo ? (
-          <div className={`bg-gradient-to-br from-blue-600 to-indigo-600 rounded-3xl p-6 shadow-2xl transform transition-all duration-500 ${
-            isExiting ? 'scale-95 opacity-0' : 'scale-100 opacity-100'
-          }`}>
-            <div className="text-center">
-              <div className="flex items-center justify-center gap-2 text-blue-100/80 text-xs mb-3">
-                <Train className="w-3 h-3" />
-                <span>下一趟列车 · 第 {trainInfo.trainNumber} 班</span>
-              </div>
-              
-              {/* 到站时间 */}
-              <div className="mb-4">
-                <p className="text-white/60 text-xs mb-1">预计到站</p>
-                <p className="text-5xl font-bold text-white font-mono tracking-tight">{trainInfo.time}</p>
+          <section className="relative flex flex-1 flex-col overflow-hidden rounded-[28px] bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-800 p-5 shadow-2xl shadow-blue-950/60 ring-1 ring-white/15">
+            <div className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-white/20 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-28 -left-16 h-56 w-56 rounded-full bg-sky-400/20 blur-3xl" />
+
+            <div className="relative flex flex-1 flex-col">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[12px] text-blue-100/85">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
+                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-300" />
+                  </span>
+                  {currentDirectionLabel} · 第 {trainInfo.trainNumber} 班
+                </span>
+                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] text-blue-50 ring-1 ring-white/20">
+                  {currentDayLabel}
+                </span>
               </div>
 
-              {/* 等待时间和倒计时 */}
-              <div className="bg-white/25 backdrop-blur-md rounded-2xl p-4 mb-4">
-                <div className="flex items-center justify-center gap-2 mb-2">
-                  <span className="text-white/60 text-xs uppercase tracking-wider">等待时间</span>
-                  {waitLevel && (
-                    <span className={`${waitLevel.bg} text-white text-xs px-2 py-0.5 rounded-full font-medium tracking-wide shadow-sm`}>
-                      {waitLevel.level}
-                    </span>
-                  )}
+              <div className="flex flex-1 flex-col items-center justify-center gap-5 py-4 text-center">
+                <div>
+                  <p className="text-[11px] tracking-[0.25em] text-blue-100/70">下一趟 · 预计到站</p>
+                  <p
+                    className="mt-1.5 font-mono font-semibold leading-none tracking-tight text-white tabular-nums"
+                    style={{ fontSize: 'clamp(60px, 15vh, 92px)' }}
+                  >
+                    {trainInfo.time}
+                  </p>
                 </div>
-                <p className="text-4xl font-medium text-white tracking-tight" style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif' }}>
-                  {trainInfo.waitTime}
-                </p>
-                {trainInfo.minutes > 0 && (
-                  <div className="mt-3 pt-3 border-t border-white/20">
-                    <p className="text-white/80 font-medium text-xl tracking-widest" style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif' }}>
-                      {formatCountdown(countdown)}
-                    </p>
-                  </div>
-                )}
-                {trainInfo.missedWaitTime && (
-                  <div className={`mt-3 ${trainInfo.minutes > 0 ? '' : 'pt-3 border-t border-white/20'}`}>
-                    <p className="text-white/60 text-xs mb-1">错过本次还需等待</p>
-                    <p className="text-white/90 text-base font-medium">{trainInfo.missedWaitTime}</p>
-                  </div>
-                )}
+
+                <div className="flex flex-col items-center">
+                  <span className="text-[11px] tracking-[0.2em] text-blue-100/60">距到站</span>
+                  <span
+                    className="mt-1 font-mono font-medium leading-none tracking-[0.08em] text-white/95 tabular-nums"
+                    style={{ fontSize: 'clamp(34px, 6.2vh, 46px)' }}
+                  >
+                    {formatCountdown(countdownSeconds)}
+                  </span>
+                </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-2xl bg-white/[0.12] px-3 py-2.5 ring-1 ring-white/15">
+                  <p className="text-[11px] text-blue-100/70">等待时间</p>
+                  <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="text-xl font-semibold text-white">{trainInfo.waitTime}</span>
+                    {waitLevel && (
+                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${waitLevel.cls}`}>
+                        {waitLevel.level}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white/[0.12] px-3 py-2.5 ring-1 ring-white/15">
+                  <p className="text-[11px] text-blue-100/70">错过本次还需</p>
+                  <p className="mt-0.5 text-xl font-semibold text-white">{trainInfo.missedWaitTime}</p>
+                </div>
+              </div>
+
+              {/* 后续车次 */}
+              {upcoming.length > 0 && (
+                <div className="mt-3 flex items-center gap-2 text-[11px] text-blue-100/70">
+                  <span>后续</span>
+                  <div className="flex gap-1.5">
+                    {upcoming.map((t) => (
+                      <span
+                        key={t}
+                        className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-blue-50 ring-1 ring-white/10 tabular-nums"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
+          </section>
         ) : (
-          <div className="bg-white/10 backdrop-blur-md rounded-3xl p-6 border border-white/10">
-            <div className="text-center">
-              <AlertCircle className="w-12 h-12 text-slate-400 mx-auto mb-3" />
-              <p className="text-white text-lg font-medium mb-1">当日运营已结束</p>
-              <p className="text-slate-400 text-sm mb-4">请参考明日首班车时间</p>
-              <div className="bg-white/5 rounded-xl p-4">
-                <p className="text-slate-400 text-xs mb-1">明日首班车</p>
-                <p className="text-xl font-mono text-white font-medium">
-                  {(() => {
-                    const station = S1_TIMETABLE.find(s => s.stationId === selectedStation);
-                    const tomorrow = new Date(currentTime);
-                    tomorrow.setDate(currentTime.getDate() + 1);
-                    const tomorrowType = getDayType(tomorrow);
-                    const firstTrain = station?.[currentDirection]?.[tomorrowType]?.[0];
-                    if (firstTrain) {
-                      const date = new Date(tomorrow);
-                      date.setHours(firstTrain.hours, firstTrain.minutes, 0, 0);
-                      return formatTime(date);
-                    }
-                    return '--:--';
-                  })()}
-                </p>
+          <section className="flex flex-1 flex-col rounded-[28px] bg-white/[0.06] p-6 ring-1 ring-white/10 backdrop-blur-md">
+            <div className="flex flex-1 flex-col justify-center text-center">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] ring-1 ring-white/10">
+                <AlertCircle className="h-7 w-7 text-slate-300" />
+              </div>
+              <p className="text-lg font-semibold">当日运营已结束</p>
+              <p className="mt-1 text-sm text-slate-400">请参考明日首班车时间</p>
+              <div className="mt-4 rounded-2xl bg-white/[0.05] px-4 py-3 ring-1 ring-white/10">
+                <p className="text-[11px] text-slate-400">明日首班车 · {currentDirectionLabel}</p>
+                <p className="mt-0.5 font-mono text-2xl font-semibold tabular-nums">{tomorrowFirst}</p>
               </div>
             </div>
-          </div>
+          </section>
         )}
 
         {/* 底部提示 */}
-        <div className="mt-6 text-center">
-          <p className="text-slate-500 text-xs">
-            实际到站时间可能因运营情况有所调整
-          </p>
-        </div>
-      </div>
+        <p className="mt-3 text-center text-[11px] text-slate-500 sm:mt-5">
+          实际到站时间可能因运营情况有所调整
+        </p>
 
-      {/* 移动端底部安全区 */}
-      <div className="h-safe"></div>
+        {/* iOS Safari 添加到主屏幕提示 */}
+        {showInstallHint && (
+          <div className="mt-2 flex items-center gap-2 rounded-xl border border-blue-400/25 bg-blue-500/10 px-3 py-2">
+            <Smartphone className="h-4 w-4 shrink-0 text-blue-300" />
+            <p className="flex-1 text-[11px] leading-snug text-slate-300 sm:text-xs">
+              点底部「分享」→「添加到主屏幕」可全屏显示
+            </p>
+            <button
+              type="button"
+              onClick={dismissInstallHint}
+              aria-label="关闭提示"
+              className="p-1 -m-1 text-slate-400 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      </main>
     </div>
   );
 }

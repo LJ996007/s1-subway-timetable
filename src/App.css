@@ -1,7 +1,27 @@
 /* 全局样式 */
+html,
+body {
+  background-color: #060b18;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
 #root {
   margin: 0 auto;
   min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* 应用外壳：跟随动态视口高度 + 适配刘海/底部横条 */
+.app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  display: flex;
+  flex-direction: column;
 }
 
 /* 动画关键帧 */
@@ -58,11 +78,6 @@
 
 .animate-scaleIn {
   animation: scaleIn 0.3s ease-out forwards;
-}
-
-/* 背景动画 */
-.bg-gradient-to-br {
-  background: linear-gradient(135deg, var(--tw-gradient-from), var(--tw-gradient-to));
 }
 
 /* 按钮样式 */
