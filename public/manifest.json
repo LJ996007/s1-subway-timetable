@@ -4,8 +4,8 @@
   "description": "北京S1地铁实时列车时刻查询",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "background_color": "#060b18",
+  "theme_color": "#060b18",
   "orientation": "portrait",
   "icons": [
     {

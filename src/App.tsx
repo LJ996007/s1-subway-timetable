@@ -63,6 +63,57 @@ function App() {
   const [showInstallHint, setShowInstallHint] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
 
+  // 主屏 PWA（iOS 独立模式）里 100dvh 会少算一个状态栏高度，底部留出一条空白。
+  // 实测屏幕高度与 100dvh 的差值 ≈ safe-area-inset-top 时，补上这一截。
+  useEffect(() => {
+    const root = document.documentElement;
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (!standalone) return;
+
+    const makeProbe = (css: string) => {
+      const el = document.createElement('div');
+      el.style.cssText =
+        'position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none;' + css;
+      document.body.appendChild(el);
+      return el;
+    };
+    const dvhProbe = makeProbe('height:100dvh;');
+    const lvhProbe = makeProbe('height:100lvh;');
+    const fixedProbe = makeProbe('bottom:0;');
+    const insetProbe = makeProbe('height:env(safe-area-inset-top);');
+
+    const apply = () => {
+      const dvh = dvhProbe.getBoundingClientRect().height;
+      const lvh = lvhProbe.getBoundingClientRect().height;
+      const fixedH = fixedProbe.getBoundingClientRect().height;
+      const insetTop = insetProbe.getBoundingClientRect().height;
+      const screenH = window.screen?.height ?? 0;
+      // 取各种视口高度里最大的那个作为“可见高度”
+      const visibleH = Math.max(dvh, lvh, fixedH);
+      const gap = screenH - visibleH;
+      // 差值约等于状态栏高度（允许几像素误差）才补齐，其他机型保持原样
+      if (insetTop > 0 && gap > 0 && Math.abs(gap - insetTop) <= 12) {
+        root.style.setProperty('--app-height', 'calc(100dvh + env(safe-area-inset-top))');
+      } else {
+        root.style.removeProperty('--app-height');
+      }
+    };
+
+    apply();
+    window.addEventListener('resize', apply);
+    window.addEventListener('orientationchange', apply);
+    return () => {
+      dvhProbe.remove();
+      lvhProbe.remove();
+      fixedProbe.remove();
+      insetProbe.remove();
+      window.removeEventListener('resize', apply);
+      window.removeEventListener('orientationchange', apply);
+    };
+  }, []);
+
   // 主屏 PWA 没有地址栏，无法手动刷新：定期比对 /version.json，有新版本就提示刷新
   useEffect(() => {
     let cancelled = false;
@@ -191,13 +242,22 @@ function App() {
   const waitLevel = trainInfo ? getWaitLevel(trainInfo.minutes) : null;
 
   return (
-    <div className="app-shell relative overflow-hidden bg-[#060b18] text-white">
+    <div className="app-shell relative bg-[#060b18] text-white">
       {/* 背景光晕与点阵纹理 */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -left-24 -top-28 h-[26rem] w-[26rem] rounded-full bg-blue-500/25 blur-[110px]" />
         <div className="absolute -right-28 top-1/3 h-[22rem] w-[22rem] rounded-full bg-indigo-500/20 blur-[110px]" />
         <div className="absolute -bottom-24 left-1/4 h-[20rem] w-[20rem] rounded-full bg-sky-400/10 blur-[100px]" />
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.09)_1px,transparent_0)] bg-[length:22px_22px] opacity-60" />
+      </div>
+
+      {/* 状态栏区域保持纯色，避免光晕在刘海附近糊成一片 */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10">
+        <div className="bg-[#060b18]" style={{ height: 'env(safe-area-inset-top)' }} />
+        <div
+          className="h-12"
+          style={{ background: 'linear-gradient(to bottom, #060b18 0%, rgba(6,11,24,0.75) 45%, rgba(6,11,24,0) 100%)' }}
+        />
       </div>
 
       <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 py-5 sm:py-8">
