@@ -119,11 +119,23 @@ button:focus-visible { outline: 2px solid var(--focus-ring, #E7C999); outline-of
   flex: 1 1 auto;
   width: 100%; max-width: 430px; margin: 0 auto;
   display: flex; flex-direction: column;
-  padding-top: max(14px, env(safe-area-inset-top));
+  /* 状态栏 / 灵动岛之外再留一段呼吸位：刘海与摄像头附近会被系统状态栏高斯模糊 */
+  padding-top: 24px;
+  padding-top: max(calc(env(safe-area-inset-top, 0px) + 12px), 24px);
   padding-bottom: max(13px, env(safe-area-inset-bottom));
   padding-left: max(20px, env(safe-area-inset-left));
   padding-right: max(20px, env(safe-area-inset-right));
   min-height: 0;
+}
+/* 主屏独立模式：在系统安全区之上再加一层缓冲，并给全面屏一个兜底最小顶距，
+   避免某些版本 env() 返回 0 时品牌与时钟紧贴摄像头模糊区。 */
+html[data-standalone="true"] .app-main {
+  padding-top: max(calc(env(safe-area-inset-top, 0px) + 16px), 28px);
+}
+@media (min-height: 750px) {
+  html[data-standalone="true"] .app-main {
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 16px), 64px);
+  }
 }
 .app-shell p, .app-shell h1, .app-shell h2, .app-shell h3 { margin: 0; }
 

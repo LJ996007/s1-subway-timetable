@@ -48,6 +48,12 @@
         if (themeColor) themeColor.setAttribute('content', colors[theme]);
         var statusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
         if (statusBar) statusBar.setAttribute('content', theme === 'porcelain' ? 'default' : 'black-translucent');
+        // 主屏独立模式标记：CSS 据此给顶部文字留出灵动岛/状态栏模糊区之外的缓冲
+        try {
+          if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true) {
+            document.documentElement.setAttribute('data-standalone', 'true');
+          }
+        } catch (e) { /* 忽略旧环境 */ }
       })();
     </script>
     <title>北京S1地铁 - 实时时刻表</title>

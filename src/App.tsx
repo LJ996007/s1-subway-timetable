@@ -267,6 +267,8 @@ function App() {
     const standalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       (navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (standalone) root.setAttribute('data-standalone', 'true');
+    else root.removeAttribute('data-standalone');
     if (!standalone) return;
 
     const makeProbe = (css: string) => {
@@ -303,6 +305,7 @@ function App() {
       dvhProbe.remove();
       lvhProbe.remove();
       insetProbe.remove();
+      root.removeAttribute('data-standalone');
       window.removeEventListener('resize', apply);
       window.removeEventListener('orientationchange', apply);
     };
