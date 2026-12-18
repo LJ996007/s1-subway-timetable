@@ -26,59 +26,144 @@
     <link rel="manifest" href="/manifest.json" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#04101c" />
+    <meta name="theme-color" content="#0B0907" />
     <meta name="description" content="北京S1地铁实时列车时刻查询 - 快速查看下一趟列车到站时间和等待时长" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="S1地铁" />
+    <script>
+      // 在首屏绘制前恢复上次选择，避免深色底闪一下再切到浅色主题
+      (function () {
+        var allowed = { obsidian: 1, porcelain: 1, heritage: 1, titanium: 1 };
+        var colors = { obsidian: '#0B0907', porcelain: '#F8F1E6', heritage: '#07130F', titanium: '#0B0F13' };
+        var theme = 'obsidian';
+        try {
+          var fromQuery = new URLSearchParams(window.location.search).get('theme');
+          var saved = window.localStorage.getItem('s1-display-theme');
+          if (allowed[fromQuery]) theme = fromQuery;
+          else if (allowed[saved]) theme = saved;
+        } catch (e) { /* localStorage 不可用时使用默认玄夜鎏金 */ }
+        document.documentElement.setAttribute('data-theme', theme);
+        var themeColor = document.querySelector('meta[name="theme-color"]');
+        if (themeColor) themeColor.setAttribute('content', colors[theme]);
+        var statusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+        if (statusBar) statusBar.setAttribute('content', theme === 'porcelain' ? 'default' : 'black-translucent');
+      })();
+    </script>
     <title>北京S1地铁 - 实时时刻表</title>
     <style>
-      /* 加载动画 */
+      /* 加载动画：随已保存的显示方案换色 */
       .loading-screen {
         position: fixed;
         inset: 0;
-        background: linear-gradient(135deg, #0f172a 0%, #1e40af 50%, #0f172a 100%);
+        background:
+          radial-gradient(80% 60% at 8% 2%, rgba(149, 91, 46, .5) 0%, rgba(28, 18, 11, 0) 62%),
+          #0B0907;
+        color: #F6F0E6;
         display: flex;
         align-items: center;
         justify-content: center;
         z-index: 9999;
         transition: opacity 0.5s ease, visibility 0.5s ease;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
       }
-      
+
+      html[data-theme="porcelain"] .loading-screen {
+        background: radial-gradient(80% 60% at 12% 0%, #FFFCF6 0%, rgba(255, 250, 242, 0) 62%), #F4EDE1;
+        color: #231A14;
+      }
+      html[data-theme="heritage"] .loading-screen {
+        background:
+          radial-gradient(80% 60% at 8% 0%, rgba(44, 100, 80, .8) 0%, rgba(18, 52, 41, 0) 62%),
+          #07130F;
+        color: #F3EBDD;
+      }
+      html[data-theme="titanium"] .loading-screen {
+        background:
+          radial-gradient(80% 60% at 82% 0%, rgba(70, 88, 104, .78) 0%, rgba(31, 41, 50, 0) 62%),
+          #0B0F13;
+        color: #EEF3F7;
+      }
+
       .loading-screen.hidden {
         opacity: 0;
         visibility: hidden;
       }
-      
+
       .loading-content {
         text-align: center;
-        color: white;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
       }
-      
-      .loading-icon {
-        font-size: 5rem;
-        margin-bottom: 1rem;
-        filter: drop-shadow(0 4px 8px rgba(0,0,0,0.3));
+
+      .loading-mark {
+        width: 82px;
+        height: 82px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        color: #E8C999;
+        background: radial-gradient(circle at 34% 26%, rgba(231, 201, 153, .18), rgba(231, 201, 153, .02) 60%), rgba(16, 12, 9, .5);
+        border: 1px solid rgba(231, 201, 153, .46);
+        box-shadow: inset 0 1px 0 rgba(255, 244, 224, .3), 0 18px 40px -16px rgba(0, 0, 0, .7);
+        font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+        font-size: 36px;
+        font-weight: 600;
+        letter-spacing: .01em;
+        line-height: 1;
       }
-      
+
+      html[data-theme="porcelain"] .loading-mark {
+        border-radius: 22px;
+        background: linear-gradient(142deg, #C75C3D 0%, #B0452A 52%, #94321D 100%);
+        border-color: rgba(255, 226, 206, .4);
+        color: #FFF3E2;
+        font-family: "Noto Serif SC", "Songti SC", serif;
+        font-size: 27px;
+        font-weight: 700;
+      }
+      html[data-theme="heritage"] .loading-mark {
+        background: radial-gradient(circle at 36% 28%, #1C4638, #0A2119 72%);
+        border-color: rgba(213, 174, 102, .62);
+        color: #E8CA8B;
+        font-family: "Playfair Display", Georgia, serif;
+        font-size: 30px;
+      }
+      html[data-theme="titanium"] .loading-mark {
+        border-radius: 23px;
+        background: linear-gradient(145deg, rgba(220, 232, 241, .16), rgba(220, 232, 241, .03));
+        border-color: rgba(220, 232, 241, .35);
+        color: #DCE8F0;
+        font-family: "Manrope", sans-serif;
+        font-size: 24px;
+        letter-spacing: .02em;
+      }
+
       .loading-text {
-        margin-top: 1rem;
-        font-size: 1.25rem;
-        opacity: 0.9;
-        font-weight: 500;
+        margin-top: 22px;
+        font-family: "Noto Serif SC", "Songti SC", serif;
+        font-size: 17px;
+        letter-spacing: .16em;
+        text-indent: .16em;
+        font-weight: 600;
+        opacity: 0.94;
       }
-      
+
       .loading-subtext {
-        margin-top: 0.5rem;
-        font-size: 0.875rem;
-        opacity: 0.6;
+        margin-top: 7px;
+        font-family: "Manrope", "Noto Sans SC", "PingFang SC", sans-serif;
+        font-size: 9.5px;
+        letter-spacing: .3em;
+        text-indent: .3em;
+        opacity: 0.55;
       }
-      
+
       /* PWA 安装提示 */
       .install-prompt {
         display: none;
       }
-      
+
       @media (display-mode: standalone) {
         .loading-screen {
           display: none;
@@ -90,34 +175,8 @@
     <!-- 加载屏幕 -->
     <div class="loading-screen" id="loadingScreen">
       <div class="loading-content">
-        <div class="loading-icon">
-          <svg width="100" height="100" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <linearGradient id="iconGradient2" x1="0" y1="0" x2="180" y2="180" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#3b82f6"/>
-                <stop offset="100%" stop-color="#1d4ed8"/>
-              </linearGradient>
-              <filter id="shadow2" x="-20%" y="-20%" width="140%" height="140%">
-                <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#000" flood-opacity="0.3"/>
-              </filter>
-            </defs>
-            <rect width="180" height="180" rx="40" fill="url(#iconGradient2)" filter="url(#shadow2)"/>
-            <g transform="translate(35, 45)" fill="white">
-              <rect x="0" y="15" width="110" height="70" rx="12" fill="white"/>
-              <rect x="12" y="25" width="20" height="28" rx="5" fill="#1d4ed8"/>
-              <rect x="45" y="25" width="20" height="28" rx="5" fill="#1d4ed8"/>
-              <rect x="78" y="25" width="20" height="28" rx="5" fill="#1d4ed8"/>
-              <line x1="55" y1="15" x2="55" y2="85" stroke="#1d4ed8" stroke-width="4"/>
-              <circle cx="15" cy="72" r="6" fill="#fcd34d"/>
-              <circle cx="95" cy="72" r="6" fill="#fcd34d"/>
-              <line x1="90" y1="15" x2="90" y2="2" stroke="white" stroke-width="3"/>
-              <circle cx="90" cy="2" r="4" fill="white"/>
-              <rect x="25" y="85" width="8" height="10" rx="4" fill="#1d4ed8"/>
-              <rect x="77" y="85" width="8" height="10" rx="4" fill="#1d4ed8"/>
-            </g>
-          </svg>
-        </div>
-        <div class="loading-text">S1地铁</div>
+        <div class="loading-mark" aria-hidden="true">S1</div>
+        <div class="loading-text">北京S1地铁</div>
         <div class="loading-subtext">实时时刻查询</div>
       </div>
     </div>

@@ -1,13 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ArrowRight, Smartphone, Train, X } from 'lucide-react';
-import { S1_TIMETABLE, getDayType, getNextTrain, formatTime, getTimePeriodLabel } from './data/timetable';
-import type { DayType } from './data/timetable';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Check, ChevronUp, Smartphone, X } from 'lucide-react';
+import {
+  S1_TIMETABLE,
+  getDayType,
+  getNextTrain,
+  formatTime,
+  getTimePeriodLabel,
+  type DayType,
+} from './data/timetable';
+import { createGlass, type GlassController, type GlassOptions } from './lib/liquid-glass.js';
+import { StationSwitch } from './components/StationSwitch';
+import type { StationOption } from './components/StationSwitch';
+import {
+  THEMES,
+  THEME_STORAGE_KEY,
+  getThemeDef,
+  readSavedTheme,
+  type ThemeId,
+} from './themes';
 import './App.css';
 
 type StationId = string;
 type Direction = 'toApplePark' | 'toStoneFactory';
 
-interface Station {
+interface Station extends StationOption {
   id: StationId;
   name: string;
   direction: Direction;
@@ -27,6 +43,14 @@ const STATIONS: Station[] = [
   { id: 'jinanqiao', name: '金安桥站', direction: 'toStoneFactory', directionLabel: '往石厂方向' },
   { id: 'qiaohuying', name: '桥户营站', direction: 'toApplePark', directionLabel: '往苹果园方向' },
 ];
+
+/** 各主题主卡的真实透镜参数（central flat, rim bends） */
+const HERO_OPTICS: Record<ThemeId, GlassOptions> = {
+  obsidian: { refraction: 18, bezel: 0.22, curvature: 4, ior: 1.5, chroma: 0.12, blur: 1.1, specular: 0.55, specularWidth: 1.4 },
+  porcelain: { refraction: 16, bezel: 0.22, curvature: 4, ior: 1.5, chroma: 0.16, blur: 1.0, specular: 0.5, specularWidth: 1.4 },
+  heritage: { refraction: 18, bezel: 0.24, curvature: 4, ior: 1.5, chroma: 0.10, blur: 1.1, specular: 0.55, specularWidth: 1.4 },
+  titanium: { refraction: 16, bezel: 0.22, curvature: 4, ior: 1.5, chroma: 0.10, blur: 1.1, specular: 0.6, specularWidth: 1.4 },
+};
 
 // 默认站点：早上（4:00–12:00）打开 → 桥户营站；其余时间 → 金安桥站
 function getDefaultStation(now: Date): StationId {
@@ -49,19 +73,192 @@ function formatClock(totalMinutes: number): string {
 }
 
 function getWaitLevel(minutes: number) {
-  if (minutes <= 2) return { level: '很快', cls: 'bg-emerald-400/90 text-emerald-950' };
-  if (minutes <= 5) return { level: '较快', cls: 'bg-amber-300/90 text-amber-950' };
-  if (minutes <= 10) return { level: '正常', cls: 'bg-orange-400/90 text-orange-950' };
-  return { level: '较久', cls: 'bg-rose-400/90 text-rose-950' };
+  if (minutes <= 2) return { level: '很快' };
+  if (minutes <= 5) return { level: '较快' };
+  if (minutes <= 10) return { level: '正常' };
+  return { level: '较久' };
 }
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+/* --------------------------------------------------------------------------
+   每个主题的背景艺术。会同时画在页面背景与主卡的“对齐副本”里，
+   副本才是被真实折射弯折的像素；正文/数字永远留在清晰的图层上。
+   -------------------------------------------------------------------------- */
+function WallArt({ theme }: { theme: ThemeId }) {
+  if (theme === 'obsidian') {
+    return (
+      <>
+        <div className="obs-glow" />
+        <div className="obs-s1" aria-hidden="true">S1</div>
+        <div className="obs-dial" />
+        <div className="obs-vignette" />
+      </>
+    );
+  }
+  if (theme === 'porcelain') {
+    return (
+      <>
+        <div className="por-warm" />
+        <div className="por-sun" />
+        <div className="por-ring" />
+        <div className="por-s1" aria-hidden="true">S1</div>
+        <svg className="por-route" viewBox="0 0 390 844" fill="none" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <path d="M-20 742 C 80 742 112 704 196 706 S 304 738 420 632" stroke="#B3472C" strokeWidth="1.4" opacity=".55" />
+          <path d="M-20 754 C 86 754 116 714 198 716 S 308 748 420 646" stroke="#9A6238" strokeWidth="1" opacity=".32" />
+          <circle cx="58" cy="731" r="3.2" fill="#B3472C" opacity=".7" />
+          <circle cx="156" cy="706" r="3.2" fill="#B3472C" opacity=".7" />
+          <circle cx="262" cy="712" r="3.2" fill="#B3472C" opacity=".7" />
+          <circle cx="354" cy="678" r="3.2" fill="#B3472C" opacity=".7" />
+          <circle cx="58" cy="731" r="6.5" stroke="#B3472C" strokeWidth="1" opacity=".35" />
+          <circle cx="156" cy="706" r="6.5" stroke="#B3472C" strokeWidth="1" opacity=".35" />
+        </svg>
+      </>
+    );
+  }
+  if (theme === 'heritage') {
+    return (
+      <>
+        <div className="her-glow" />
+        <div className="her-fan" />
+        <div className="her-s1" aria-hidden="true">S1</div>
+        <div className="her-arc" />
+        <div className="her-vignette" />
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="tit-glow" />
+      <div className="tit-streaks" />
+      <div className="tit-s1" aria-hidden="true">S1</div>
+      <div className="tit-ring" />
+      <div className="tit-vignette" />
+    </>
+  );
+}
 
 function App() {
   const [selectedStation, setSelectedStation] = useState<StationId>(() => getDefaultStation(new Date()));
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [showInstallHint, setShowInstallHint] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [theme, setTheme] = useState<ThemeId>(() => readSavedTheme());
+  const [themeSheetOpen, setThemeSheetOpen] = useState(false);
+
+  const appShellRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const heroRef = useRef<HTMLElement>(null);
+  const refractRef = useRef<HTMLDivElement>(null);
+  const themeTriggerRef = useRef<HTMLButtonElement>(null);
+  const sheetCloseRef = useRef<HTMLButtonElement>(null);
+  const glassRef = useRef<GlassController | null>(null);
+
+  const themeDef = getThemeDef(theme);
+
+  // 主题写入 <html> / <body>：状态栏、overscroll 背景、地址栏颜色一起切换
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    const def = getThemeDef(theme);
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColor) themeColor.setAttribute('content', def.metaColor);
+    const statusBar = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]');
+    // 瓷白朱砂是浅色主题：独立模式用深色文字状态栏，其余三套继续透明叠加
+    if (statusBar) statusBar.setAttribute('content', theme === 'porcelain' ? 'default' : 'black-translucent');
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // 存储不可用时仍然允许本次切换
+    }
+  }, [theme]);
+
+  // 打开面板时聚焦关闭按钮，Esc 可关闭
+  useEffect(() => {
+    if (!themeSheetOpen) return;
+    const raf = requestAnimationFrame(() => sheetCloseRef.current?.focus());
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setThemeSheetOpen(false);
+        themeTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [themeSheetOpen]);
+
+  const closeThemeSheet = () => {
+    setThemeSheetOpen(false);
+    requestAnimationFrame(() => themeTriggerRef.current?.focus());
+  };
+
+  const chooseTheme = (next: ThemeId) => {
+    setTheme(next);
+    setThemeSheetOpen(false);
+    requestAnimationFrame(() => themeTriggerRef.current?.focus());
+  };
+
+  // 主卡真实折射：按当前主题重建透镜；主题切换/尺寸变化/字体加载后重新对齐背景副本
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    const hero = heroRef.current;
+    const refract = refractRef.current;
+    if (!stage || !hero || !refract) return;
+
+    const align = () => {
+      const sr = stage.getBoundingClientRect();
+      const rr = refract.getBoundingClientRect();
+      if (!sr.width || !sr.height) return;
+      refract.style.setProperty('--wall-w', `${sr.width}px`);
+      refract.style.setProperty('--wall-h', `${sr.height}px`);
+      refract.style.setProperty('--wall-x', `${-(rr.left - sr.left)}px`);
+      refract.style.setProperty('--wall-y', `${-(rr.top - sr.top)}px`);
+    };
+
+    align();
+    const radius = parseFloat(window.getComputedStyle(hero).borderTopLeftRadius) || 34;
+    let glass: GlassController | null = null;
+    try {
+      glass = createGlass(refract, {
+        fit: true,
+        radius: Math.max(0, radius - 1),
+        ...HERO_OPTICS[theme],
+        lightAngle: -120,
+      });
+      glassRef.current = glass;
+    } catch {
+      // 极端环境下保留未折射的对齐副本 + tint，整体仍是完整的玻璃卡
+      glassRef.current = null;
+    }
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(align) : null;
+    ro?.observe(stage);
+    ro?.observe(hero);
+    window.addEventListener('resize', align);
+    window.addEventListener('orientationchange', align);
+    const shell = appShellRef.current;
+    shell?.addEventListener('scroll', align, { passive: true });
+
+    let cancelled = false;
+    document.fonts?.ready.then(() => {
+      if (!cancelled) align();
+    }).catch(() => {});
+    const raf = requestAnimationFrame(align);
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      window.removeEventListener('resize', align);
+      window.removeEventListener('orientationchange', align);
+      shell?.removeEventListener('scroll', align);
+      glass?.destroy();
+      glassRef.current = null;
+    };
+  }, [theme]);
 
   // 主屏 PWA（iOS 独立模式）里 100dvh 会少算一个状态栏高度，底部留出一条空白。
   // 独立模式下直接把 app-height 设为屏幕高度，把这一截补齐。
@@ -86,7 +283,6 @@ function App() {
     const apply = () => {
       const dvh = dvhProbe.getBoundingClientRect().height;
       const lvh = lvhProbe.getBoundingClientRect().height;
-      const insetTop = insetProbe.getBoundingClientRect().height;
       const visibleH = Math.max(dvh, lvh);
       const screenH = window.screen?.height ?? 0;
       const gap = screenH - visibleH;
@@ -240,199 +436,217 @@ function App() {
   const waitLevel = trainInfo ? getWaitLevel(trainInfo.minutes) : null;
 
   return (
-    <div className="app-shell relative bg-[#04101c] text-white">
-      {/* 背景：深海蓝底色 + 冷色柔光 + 点阵纹理 */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -left-28 -top-24 h-[26rem] w-[26rem] rounded-full bg-sky-400/40 blur-[120px]" />
-        <div className="absolute right-[-8rem] top-1/4 h-[22rem] w-[22rem] rounded-full bg-cyan-300/25 blur-[120px]" />
-        <div className="absolute bottom-[-6rem] left-1/5 h-[24rem] w-[24rem] rounded-full bg-blue-400/30 blur-[120px]" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.07)_1px,transparent_0)] bg-[length:22px_22px] opacity-50" />
+    <div className="app-shell" data-theme={theme} ref={appShellRef}>
+      {/* 背景：主题底色 + 可被镜缘弯折的弧线/水印/拉丝 */}
+      <div className="app-backdrop" aria-hidden="true">
+        <div className="wallpaper-stage" ref={stageRef}>
+          <WallArt theme={theme} />
+        </div>
       </div>
 
-      {/* 状态栏区域保持纯色，避免光晕在刘海附近糊成一片 */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10">
-        <div className="bg-[#04101c]" style={{ height: 'env(safe-area-inset-top)' }} />
-        <div
-          className="h-10"
-          style={{ background: 'linear-gradient(to bottom, #04101c 0%, rgba(4,16,28,0.65) 45%, rgba(4,16,28,0) 100%)' }}
-        />
-      </div>
-
-      <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 py-5 sm:py-8">
+      <main className="app-main">
         {/* 新版本提示：占用自身高度，不遮挡内容 */}
         {updateAvailable && (
-          <button
-            type="button"
-            onClick={applyUpdate}
-            className="glass mb-3 flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-[13px] font-medium text-sky-50 transition active:scale-[0.99]"
-          >
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-300 opacity-75" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-sky-300" />
-            </span>
+          <button type="button" onClick={applyUpdate} className="notice-update">
+            <span className="update-dot" aria-hidden="true" />
             发现新版本 · 点此刷新
           </button>
         )}
 
         {/* 顶栏：品牌 + 当前时间 */}
-        <header className="mb-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="glass-tile flex h-11 w-11 items-center justify-center rounded-2xl text-sky-100">
-              <Train className="h-5 w-5" />
-            </div>
+        <header className="app-header">
+          <div className="brand">
+            <div className="brand-mark" aria-hidden="true">S1</div>
             <div>
-              <h1 className="text-[17px] font-semibold leading-tight tracking-wide">北京S1地铁</h1>
-              <p className="mt-0.5 text-[11px] leading-tight text-white/45">实时列车时刻</p>
+              <h1 className="brand-title">北京S1地铁</h1>
+              <p className="brand-sub">实时列车时刻</p>
             </div>
           </div>
-          <div className="text-right">
-            <p className="font-mono text-[22px] font-semibold leading-none tabular-nums">{formatTime(currentTime)}</p>
-            <p className="mt-1 text-[11px] text-white/45">
-              {dateLabel} · <span className="text-sky-300/90">{timePeriod}</span>
+          <div className="clock">
+            <p className="clock-time">{formatTime(currentTime)}</p>
+            <p className="clock-date">
+              {dateLabel} · <span className="period">{timePeriod}</span>
             </p>
           </div>
         </header>
 
-        {/* 站点切换（玻璃分段控件） */}
-        <div className="glass mb-3 flex gap-1 rounded-[22px] p-1.5">
-          {STATIONS.map((s) => {
-            const active = s.id === selectedStation;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setSelectedStation(s.id)}
-                aria-pressed={active}
-                className={`flex-1 rounded-[16px] px-3 py-2.5 text-left transition-all duration-300 ${
-                  active ? 'glass-chip-on' : 'hover:bg-white/[0.05]'
-                }`}
-              >
-                <span className={`block text-[15px] font-semibold leading-tight ${active ? 'text-white' : 'text-white/70'}`}>
-                  {s.name}
-                </span>
-                <span className={`mt-1 flex items-center gap-1 text-[11px] leading-tight ${active ? 'text-white/70' : 'text-white/35'}`}>
-                  <ArrowRight className="h-3 w-3" />
-                  {s.directionLabel}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {/* 站点切换：真实的液态透镜指示器，弹簧滑动 */}
+        <StationSwitch stations={STATIONS} value={selectedStation} onChange={setSelectedStation} />
 
-        {/* 下一趟列车卡片 */}
-        {trainInfo ? (
-          <section className="glass glass-hero relative flex flex-1 flex-col overflow-hidden rounded-[32px] p-5">
-            <div className="relative flex flex-1 flex-col">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-[12px] text-white/65">
-                  <span className="relative flex h-1.5 w-1.5">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
-                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-300" />
-                  </span>
-                  {currentDirectionLabel} · 第 {trainInfo.trainNumber} 班
+        {/* 下一趟列车：唯一的静态大玻璃；真实折射只发生在镜缘 */}
+        <section className="hero" ref={heroRef} aria-label={trainInfo ? '下一趟列车' : '今日运营已结束'}>
+          <div className="hero-refract" ref={refractRef} aria-hidden="true">
+            <div className="wall-copy">
+              <WallArt theme={theme} />
+            </div>
+          </div>
+          <div className="hero-tint" aria-hidden="true" />
+
+          {trainInfo ? (
+            <div className="hero-body">
+              <div className="hero-top">
+                <span className="live">
+                  <i className="live-dot" aria-hidden="true" />
+                  <span>{currentDirectionLabel}</span>
+                  <span className="dot-sep" aria-hidden="true">·</span>
+                  <span>第 <b>{trainInfo.trainNumber}</b> 班</span>
                 </span>
-                <span className="glass-pill rounded-full px-2.5 py-1 text-[11px] text-white/75">
-                  {currentDayLabel}
-                </span>
+                <span className="day-pill">{currentDayLabel}</span>
               </div>
 
-              <div className="flex flex-1 flex-col items-center justify-center gap-5 py-4 text-center">
-                <div>
-                  <p className="text-[11px] tracking-[0.25em] text-white/50">下一趟 · 预计到站</p>
-                  <p
-                    className="mt-1.5 font-mono font-semibold leading-none tracking-tight text-white tabular-nums"
-                    style={{ fontSize: 'clamp(60px, 15vh, 92px)', textShadow: '0 2px 24px rgba(125,211,252,0.25)' }}
-                  >
-                    {trainInfo.time}
-                  </p>
-                </div>
-
-                <div className="flex flex-col items-center">
-                  <span className="text-[11px] tracking-[0.2em] text-white/45">距到站</span>
-                  <span
-                    className="mt-1 font-mono font-medium leading-none tracking-[0.08em] text-white/90 tabular-nums"
-                    style={{ fontSize: 'clamp(34px, 6.2vh, 46px)' }}
-                  >
-                    {formatCountdown(countdownSeconds)}
-                  </span>
+              <div className="hero-main">
+                <p className="hero-overline">下一趟 · 预计到站</p>
+                <div className="big-time">{trainInfo.time}</div>
+                <div className="count-row">
+                  <span className="count-label">距到站</span>
+                  <span className="count-value">{formatCountdown(countdownSeconds)}</span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="glass-inset rounded-2xl px-3 py-2.5">
-                  <p className="text-[11px] text-white/50">等待时间</p>
-                  <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <span className="text-xl font-semibold text-white">{trainInfo.waitTime}</span>
-                    {waitLevel && (
-                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${waitLevel.cls}`}>
-                        {waitLevel.level}
-                      </span>
-                    )}
+              <div className="tray">
+                <div className="tray-cell">
+                  <p className="tray-label">等待时间</p>
+                  <div className="tray-value-row">
+                    <span className="tray-value">{trainInfo.waitTime}</span>
+                    {waitLevel && <span className="level">{waitLevel.level}</span>}
                   </div>
                 </div>
-                <div className="glass-inset rounded-2xl px-3 py-2.5">
-                  <p className="text-[11px] text-white/50">错过本次还需</p>
-                  <p className="mt-0.5 text-xl font-semibold text-white">{trainInfo.missedWaitTime}</p>
+                <div className="tray-cell">
+                  <p className="tray-label">错过本次还需</p>
+                  <div className="tray-value-row">
+                    <span className="tray-value">{trainInfo.missedWaitTime}</span>
+                  </div>
                 </div>
               </div>
 
-              {/* 后续车次 */}
               {upcoming.length > 0 && (
-                <div className="mt-3 flex items-center gap-2 text-[11px] text-white/50">
-                  <span>后续</span>
-                  <div className="flex gap-1.5">
-                    {upcoming.map((t) => (
-                      <span
-                        key={t}
-                        className="glass-inset rounded-lg px-2 py-1 font-mono text-white/80 tabular-nums"
-                      >
-                        {t}
+                <div className="next-row">
+                  <span className="next-label">后续</span>
+                  <div className="next-times">
+                    {upcoming.map((t, index) => (
+                      <span key={`${t}-${index}`} style={{ display: 'contents' }}>
+                        {index > 0 && <i aria-hidden="true" />}
+                        <span>{t}</span>
                       </span>
                     ))}
                   </div>
                 </div>
               )}
             </div>
-          </section>
-        ) : (
-          <section className="glass flex flex-1 flex-col rounded-[32px] p-6">
-            <div className="flex flex-1 flex-col justify-center text-center">
-              <div className="glass-tile mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-white/70">
-                <AlertCircle className="h-7 w-7" />
-              </div>
-              <p className="text-lg font-semibold">当日运营已结束</p>
-              <p className="mt-1 text-sm text-white/45">请参考明日首班车时间</p>
-              <div className="glass-inset mt-4 rounded-2xl px-4 py-3">
-                <p className="text-[11px] text-white/50">明日首班车 · {currentDirectionLabel}</p>
-                <p className="mt-0.5 font-mono text-2xl font-semibold tabular-nums">{tomorrowFirst}</p>
+          ) : (
+            <div className="hero-body hero-ended-body">
+              <div className="ended-main">
+                <div className="ended-icon" aria-hidden="true">
+                  <AlertCircle size={24} strokeWidth={1.6} />
+                </div>
+                <p className="ended-title">当日运营已结束</p>
+                <p className="ended-sub">请参考明日首班车时间</p>
+                <div className="tray ended-tray">
+                  <div className="tray-cell ended-cell">
+                    <p className="tray-label">明日首班车 · {currentDirectionLabel}</p>
+                    <div className="tray-value-row" style={{ justifyContent: 'center' }}>
+                      <span className="tray-value ended-time">{tomorrowFirst}</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-          </section>
-        )}
+          )}
+        </section>
 
-        {/* 底部提示 */}
-        <p className="mt-3 text-center text-[11px] text-white/35 sm:mt-5">
-          实际到站时间可能因运营情况有所调整
-        </p>
+        {/* 页脚：提示 + 显示方案入口 */}
+        <div className="app-footer">
+          <p className="footnote">实际到站时间可能因运营情况有所调整</p>
+          <button
+            type="button"
+            ref={themeTriggerRef}
+            className="theme-trigger"
+            onClick={() => setThemeSheetOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={themeSheetOpen}
+            aria-controls="theme-sheet"
+            aria-label={`显示方案：${themeDef.name}，点击切换`}
+          >
+            <span className="theme-orb" aria-hidden="true" />
+            <span className="theme-trigger-text">{themeDef.name}</span>
+            <ChevronUp size={12} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        </div>
 
         {/* iOS Safari 添加到主屏幕提示 */}
         {showInstallHint && (
-          <div className="glass mt-2 flex items-center gap-2 rounded-2xl px-3 py-2">
-            <Smartphone className="h-4 w-4 shrink-0 text-sky-200" />
-            <p className="flex-1 text-[11px] leading-snug text-white/70 sm:text-xs">
-              点底部「分享」→「添加到主屏幕」可全屏显示
-            </p>
-            <button
-              type="button"
-              onClick={dismissInstallHint}
-              aria-label="关闭提示"
-              className="p-1 -m-1 text-white/45 hover:text-white"
-            >
-              <X className="h-4 w-4" />
+          <div className="install-hint">
+            <Smartphone size={15} strokeWidth={1.7} aria-hidden="true" />
+            <p>点底部「分享」→「添加到主屏幕」可全屏显示</p>
+            <button type="button" onClick={dismissInstallHint} aria-label="关闭提示" className="hint-close">
+              <X size={15} strokeWidth={1.8} aria-hidden="true" />
             </button>
           </div>
         )}
       </main>
+
+      {/* 显示方案选择：四套完整皮肤，点选立即生效并持久化 */}
+      {themeSheetOpen && (
+        <div
+          className="theme-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeThemeSheet();
+          }}
+        >
+          <section
+            className="theme-sheet"
+            id="theme-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="theme-sheet-title"
+            tabIndex={-1}
+          >
+            <div className="theme-sheet-head">
+              <div>
+                <p className="sheet-eyebrow">显示方案 · APPEARANCE</p>
+                <h2 id="theme-sheet-title">选择显示方案</h2>
+                <p className="sheet-sub">点选立即生效，并自动记住上次的选择。</p>
+              </div>
+              <button type="button" ref={sheetCloseRef} className="sheet-close" onClick={closeThemeSheet} aria-label="关闭显示方案">
+                <X size={17} strokeWidth={1.8} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="theme-options" role="group" aria-label="可选显示方案">
+              {THEMES.map((item) => {
+                const selected = item.id === theme;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`theme-option${selected ? ' is-selected' : ''}`}
+                    data-option={item.id}
+                    aria-pressed={selected}
+                    aria-label={`${item.name}，${item.tagline}`}
+                    onClick={() => chooseTheme(item.id)}
+                  >
+                    <span className="theme-preview" aria-hidden="true">
+                      <span className="pv-brand">S1</span>
+                      <span className="pv-time">12:48</span>
+                      <span className="pv-dots"><i /><i /><i /></span>
+                    </span>
+                    <span className="theme-card-info">
+                      <span className="theme-card-name">
+                        {item.name}
+                        {item.recommended && <em>推荐</em>}
+                      </span>
+                      <span className="theme-card-en">{item.english}</span>
+                    </span>
+                    <span className="theme-card-check" aria-hidden="true">
+                      <Check size={12} strokeWidth={2.4} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="theme-sheet-foot">当前方案会同步到状态栏颜色与全部玻璃材质。</p>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
