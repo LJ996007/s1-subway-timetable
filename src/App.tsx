@@ -44,12 +44,20 @@ const STATIONS: Station[] = [
   { id: 'qiaohuying', name: '桥户营站', direction: 'toApplePark', directionLabel: '往苹果园方向' },
 ];
 
-/** 各主题主卡的真实透镜参数（central flat, rim bends） */
-const HERO_OPTICS: Record<ThemeId, GlassOptions> = {
-  obsidian: { refraction: 18, bezel: 0.22, curvature: 4, ior: 1.5, chroma: 0.12, blur: 1.1, specular: 0.55, specularWidth: 1.4 },
-  porcelain: { refraction: 16, bezel: 0.22, curvature: 4, ior: 1.5, chroma: 0.16, blur: 1.0, specular: 0.5, specularWidth: 1.4 },
-  heritage: { refraction: 18, bezel: 0.24, curvature: 4, ior: 1.5, chroma: 0.10, blur: 1.1, specular: 0.55, specularWidth: 1.4 },
-  titanium: { refraction: 16, bezel: 0.22, curvature: 4, ior: 1.5, chroma: 0.10, blur: 1.1, specular: 0.6, specularWidth: 1.4 },
+/**
+ * 四套主题共用的主卡透镜参数（中央平坦，只在镜缘弯折）。
+ * 几何与光学完全一致 → 位移图只生成一次并命中缓存；换肤时无需重建滤镜，
+ * 颜色与气质差异全部交给各主题的 tint、镜缘和背景艺术。
+ */
+const HERO_OPTICS: GlassOptions = {
+  refraction: 17,
+  bezel: 0.22,
+  curvature: 4,
+  ior: 1.5,
+  chroma: 0.12,
+  blur: 1.05,
+  specular: 0.55,
+  specularWidth: 1.4,
 };
 
 // 默认站点：早上（4:00–12:00）打开 → 桥户营站；其余时间 → 金安桥站
@@ -151,13 +159,15 @@ function App() {
   const heroRef = useRef<HTMLElement>(null);
   const refractRef = useRef<HTMLDivElement>(null);
   const themeTriggerRef = useRef<HTMLButtonElement>(null);
-  const sheetCloseRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
   const glassRef = useRef<GlassController | null>(null);
+  const pendingThemeTimerRef = useRef<number | null>(null);
+  const pendingThemeValueRef = useRef<ThemeId | null>(null);
 
   const themeDef = getThemeDef(theme);
 
   // 主题写入 <html> / <body>：状态栏、overscroll 背景、地址栏颜色一起切换
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
     const def = getThemeDef(theme);
@@ -173,10 +183,15 @@ function App() {
     }
   }, [theme]);
 
-  // 打开面板时聚焦关闭按钮，Esc 可关闭
+  // 卸载时丢弃还没落地的延迟主题切换
+  useEffect(() => () => {
+    if (pendingThemeTimerRef.current !== null) window.clearTimeout(pendingThemeTimerRef.current);
+  }, []);
+
+  // 打开面板时聚焦面板容器（不把焦点环画在关闭键上，键盘 Tab 仍可直接操作），Esc 可关闭
   useEffect(() => {
     if (!themeSheetOpen) return;
-    const raf = requestAnimationFrame(() => sheetCloseRef.current?.focus());
+    const raf = requestAnimationFrame(() => sheetRef.current?.focus({ preventScroll: true }));
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setThemeSheetOpen(false);
@@ -192,40 +207,55 @@ function App() {
 
   const closeThemeSheet = () => {
     setThemeSheetOpen(false);
-    requestAnimationFrame(() => themeTriggerRef.current?.focus());
+    requestAnimationFrame(() => themeTriggerRef.current?.focus({ preventScroll: true }));
   };
 
+  // 先把面板收起并把这一帧交给浏览器绘制，下一拍再换皮肤：
+  // 点击立刻有反馈，主题重绘不会堵在收起动画的同一帧里。
   const chooseTheme = (next: ThemeId) => {
-    setTheme(next);
     setThemeSheetOpen(false);
-    requestAnimationFrame(() => themeTriggerRef.current?.focus());
+    requestAnimationFrame(() => themeTriggerRef.current?.focus({ preventScroll: true }));
+    if (next === theme) return;
+    pendingThemeValueRef.current = next;
+    if (pendingThemeTimerRef.current !== null) window.clearTimeout(pendingThemeTimerRef.current);
+    pendingThemeTimerRef.current = window.setTimeout(() => {
+      pendingThemeTimerRef.current = null;
+      const target = pendingThemeValueRef.current;
+      pendingThemeValueRef.current = null;
+      if (target) setTheme(target);
+    }, 36);
   };
 
-  // 主卡真实折射：按当前主题重建透镜；主题切换/尺寸变化/字体加载后重新对齐背景副本
+  // 让主卡内的背景副本始终与页面背景逐像素对齐
+  const alignWallpaper = () => {
+    const stage = stageRef.current;
+    const refract = refractRef.current;
+    if (!stage || !refract) return;
+    const sr = stage.getBoundingClientRect();
+    const rr = refract.getBoundingClientRect();
+    if (!sr.width || !sr.height) return;
+    refract.style.setProperty('--wall-w', `${sr.width}px`);
+    refract.style.setProperty('--wall-h', `${sr.height}px`);
+    refract.style.setProperty('--wall-x', `${-(rr.left - sr.left)}px`);
+    refract.style.setProperty('--wall-y', `${-(rr.top - sr.top)}px`);
+  };
+
+  // 主卡真实折射：只在挂载时创建一次透镜，四套主题共用同一组光学参数；
+  // 换肤不销毁、不重建、不重置换滤镜，只让新的背景副本自然刷新。
   useLayoutEffect(() => {
     const stage = stageRef.current;
     const hero = heroRef.current;
     const refract = refractRef.current;
     if (!stage || !hero || !refract) return;
 
-    const align = () => {
-      const sr = stage.getBoundingClientRect();
-      const rr = refract.getBoundingClientRect();
-      if (!sr.width || !sr.height) return;
-      refract.style.setProperty('--wall-w', `${sr.width}px`);
-      refract.style.setProperty('--wall-h', `${sr.height}px`);
-      refract.style.setProperty('--wall-x', `${-(rr.left - sr.left)}px`);
-      refract.style.setProperty('--wall-y', `${-(rr.top - sr.top)}px`);
-    };
-
-    align();
+    alignWallpaper();
     const radius = parseFloat(window.getComputedStyle(hero).borderTopLeftRadius) || 34;
     let glass: GlassController | null = null;
     try {
       glass = createGlass(refract, {
         fit: true,
         radius: Math.max(0, radius - 1),
-        ...HERO_OPTICS[theme],
+        ...HERO_OPTICS,
         lightAngle: -120,
       });
       glassRef.current = glass;
@@ -234,6 +264,7 @@ function App() {
       glassRef.current = null;
     }
 
+    const align = () => alignWallpaper();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(align) : null;
     ro?.observe(stage);
     ro?.observe(hero);
@@ -258,7 +289,8 @@ function App() {
       glass?.destroy();
       glassRef.current = null;
     };
-  }, [theme]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 主屏 PWA（iOS 独立模式）里 100dvh 会少算一个状态栏高度，底部留出一条空白。
   // 独立模式下直接把 app-height 设为屏幕高度，把这一截补齐。
@@ -599,6 +631,7 @@ function App() {
           <section
             className="theme-sheet"
             id="theme-sheet"
+            ref={sheetRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="theme-sheet-title"
@@ -610,7 +643,7 @@ function App() {
                 <h2 id="theme-sheet-title">选择显示方案</h2>
                 <p className="sheet-sub">点选立即生效，并自动记住上次的选择。</p>
               </div>
-              <button type="button" ref={sheetCloseRef} className="sheet-close" onClick={closeThemeSheet} aria-label="关闭显示方案">
+              <button type="button" className="sheet-close" onClick={closeThemeSheet} aria-label="关闭显示方案">
                 <X size={17} strokeWidth={1.8} aria-hidden="true" />
               </button>
             </div>
