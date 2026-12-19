@@ -8,7 +8,7 @@ import {
   getTimePeriodLabel,
   type DayType,
 } from './data/timetable';
-import { createGlass, type GlassController, type GlassOptions } from './lib/liquid-glass.js';
+import { createGlass, engine, type GlassController, type GlassOptions } from './lib/liquid-glass.js';
 import { StationSwitch } from './components/StationSwitch';
 import type { StationOption } from './components/StationSwitch';
 import {
@@ -160,7 +160,6 @@ function App() {
   const refractRef = useRef<HTMLDivElement>(null);
   const themeTriggerRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
-  const glassRef = useRef<GlassController | null>(null);
   const pendingThemeTimerRef = useRef<number | null>(null);
   const pendingThemeValueRef = useRef<ThemeId | null>(null);
 
@@ -240,8 +239,8 @@ function App() {
     refract.style.setProperty('--wall-y', `${-(rr.top - sr.top)}px`);
   };
 
-  // 主卡真实折射：只在挂载时创建一次透镜，四套主题共用同一组光学参数；
-  // 换肤不销毁、不重建、不重置换滤镜，只让新的背景副本自然刷新。
+  // 触屏 WebKit 上整张卡片的 SVG 位移滤镜会拖慢切站绘制，改用 CSS 轻微模糊。
+  // 其他环境只在挂载时创建一次透镜，四套主题共用。
   useLayoutEffect(() => {
     const stage = stageRef.current;
     const hero = heroRef.current;
@@ -249,19 +248,19 @@ function App() {
     if (!stage || !hero || !refract) return;
 
     alignWallpaper();
-    const radius = parseFloat(window.getComputedStyle(hero).borderTopLeftRadius) || 34;
     let glass: GlassController | null = null;
-    try {
-      glass = createGlass(refract, {
-        fit: true,
-        radius: Math.max(0, radius - 1),
-        ...HERO_OPTICS,
-        lightAngle: -120,
-      });
-      glassRef.current = glass;
-    } catch {
-      // 极端环境下保留未折射的对齐副本 + tint，整体仍是完整的玻璃卡
-      glassRef.current = null;
+    if (!(engine === 'webkit' && navigator.maxTouchPoints > 0)) {
+      const radius = parseFloat(window.getComputedStyle(hero).borderTopLeftRadius) || 34;
+      try {
+        glass = createGlass(refract, {
+          fit: true,
+          radius: Math.max(0, radius - 1),
+          ...HERO_OPTICS,
+          lightAngle: -120,
+        });
+      } catch {
+        // 滤镜不可用时保留 CSS 玻璃效果。
+      }
     }
 
     const align = () => alignWallpaper();
@@ -287,59 +286,6 @@ function App() {
       window.removeEventListener('orientationchange', align);
       shell?.removeEventListener('scroll', align);
       glass?.destroy();
-      glassRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // 主屏 PWA（iOS 独立模式）里 100dvh 会少算一个状态栏高度，底部留出一条空白。
-  // 独立模式下直接把 app-height 设为屏幕高度，把这一截补齐。
-  useEffect(() => {
-    const root = document.documentElement;
-    const standalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (navigator as unknown as { standalone?: boolean }).standalone === true;
-    if (standalone) root.setAttribute('data-standalone', 'true');
-    else root.removeAttribute('data-standalone');
-    if (!standalone) return;
-
-    const makeProbe = (css: string) => {
-      const el = document.createElement('div');
-      el.style.cssText =
-        'position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none;' + css;
-      document.body.appendChild(el);
-      return el;
-    };
-    const dvhProbe = makeProbe('height:100dvh;');
-    const lvhProbe = makeProbe('height:100lvh;');
-    const insetProbe = makeProbe('height:env(safe-area-inset-top);');
-
-    const apply = () => {
-      const dvh = dvhProbe.getBoundingClientRect().height;
-      const lvh = lvhProbe.getBoundingClientRect().height;
-      const visibleH = Math.max(dvh, lvh);
-      const screenH = window.screen?.height ?? 0;
-      const gap = screenH - visibleH;
-
-      // 独立模式下没有浏览器工具栏，屏幕高度就是应用可用高度。
-      // 100dvh 若比屏幕高度短一截（少算状态栏），直接用屏幕高度补齐。
-      if (gap > 2 && gap <= 120) {
-        root.style.setProperty('--app-height', `${screenH}px`);
-      } else {
-        root.style.removeProperty('--app-height');
-      }
-    };
-
-    apply();
-    window.addEventListener('resize', apply);
-    window.addEventListener('orientationchange', apply);
-    return () => {
-      dvhProbe.remove();
-      lvhProbe.remove();
-      insetProbe.remove();
-      root.removeAttribute('data-standalone');
-      window.removeEventListener('resize', apply);
-      window.removeEventListener('orientationchange', apply);
     };
   }, []);
 
@@ -505,10 +451,10 @@ function App() {
           </div>
         </header>
 
-        {/* 站点切换：真实的液态透镜指示器，弹簧滑动 */}
+        {/* 站点切换 */}
         <StationSwitch stations={STATIONS} value={selectedStation} onChange={setSelectedStation} />
 
-        {/* 下一趟列车：唯一的静态大玻璃；真实折射只发生在镜缘 */}
+        {/* 下一趟列车 */}
         <section className="hero" ref={heroRef} aria-label={trainInfo ? '下一趟列车' : '今日运营已结束'}>
           <div className="hero-refract" ref={refractRef} aria-hidden="true">
             <div className="wall-copy">
