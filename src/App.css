@@ -168,46 +168,101 @@ html[data-standalone="true"] .app-main {
 .clock-date { margin-top: 5px !important; font-family: var(--sans); font-size: 10px; font-weight: 500; line-height: 1.15; letter-spacing: .025em; color: var(--text-3); white-space: nowrap; }
 .clock-date .period { color: var(--text-accent); }
 
-/* ---------- 站点切换 ---------- */
-.station-switch {
-  --station-gap: 5px;
-  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-  width: 100%; flex: none; margin-bottom: 14px;
-  padding: var(--station-gap); gap: var(--station-gap);
-  border-radius: 22px;
-  background: var(--rail-bg);
-  box-shadow: inset 0 1px 0 rgba(255, 245, 228, .10), inset 0 -1px 0 rgba(0, 0, 0, .16), 0 12px 24px -18px rgba(0, 0, 0, .55), 0 0 0 1px var(--rail-line);
-  overflow: visible;
+/* ---------- 站点与方向选择 ---------- */
+.route-picker {
+  flex: none; display: flex; flex-direction: column; gap: 6px;
+  width: 100%; margin-bottom: 12px;
 }
-/* 选中块与首个选项共用一格，滑动时只平移，不逐帧测量或生成滤镜贴图。 */
-.station-switch::before, .station-option:first-child { grid-area: 1 / 1; }
-.station-switch::before {
-  content: ""; pointer-events: none; border-radius: 17px;
+
+/* 固定站点：原有「金安桥→石厂」「桥户营→苹果园」的一键入口 */
+.preset-row { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.preset-label {
+  flex: none; padding-left: 3px; font-family: var(--sans); font-size: 10px; font-weight: 600;
+  letter-spacing: .14em; color: var(--text-3); line-height: 1;
+}
+.preset-chip {
+  flex: 1 1 0; min-width: 0; height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 0 8px; border-radius: 999px; border: 1px solid var(--option-border); background: var(--option-bg);
+  color: var(--rail-ink); font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  line-height: 1.2; white-space: nowrap;
+  transition: background .22s ease, border-color .22s ease, color .22s ease, transform .16s ease, box-shadow .22s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.preset-chip:hover { background: var(--option-hover); }
+.preset-chip:active { transform: scale(.97); }
+.preset-chip.is-active {
+  background: var(--option-selected-bg); border-color: var(--option-selected-border); color: var(--option-accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+.preset-chip svg { flex: none; opacity: .7; }
+.preset-chip.is-active svg { opacity: 1; }
+
+/* 全部 8 站：4×2 宫格，选中块与首个格子共用一格，只做 transform 位移 */
+.station-grid {
+  --grid-gap: 4px;
+  position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--grid-gap); width: 100%; padding: var(--grid-gap);
+  border-radius: 20px; background: var(--rail-bg);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 228, .10), inset 0 -1px 0 rgba(0, 0, 0, .16), 0 12px 24px -18px rgba(0, 0, 0, .55), 0 0 0 1px var(--rail-line);
+}
+.station-grid-pill {
+  grid-column: 1; grid-row: 1; border-radius: 15px; pointer-events: none;
   background: var(--pill-gradient);
   box-shadow: var(--pill-shadow), inset 0 0 3px rgba(255, 255, 255, .42);
-  transform: translateX(calc(var(--station-index) * (100% + var(--station-gap))));
+  transform: translate(
+    calc(var(--station-col, 0) * (100% + var(--grid-gap))),
+    calc(var(--station-row, 0) * (100% + var(--grid-gap)))
+  );
   transition: transform .22s cubic-bezier(.2, .85, .3, 1.05);
 }
 .station-option {
-  position: relative; min-width: 0; height: 64px; padding: 0 14px;
-  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px;
-  border: 0; border-radius: 17px; background: transparent; color: var(--rail-ink);
-  font-family: var(--sans); font-weight: 500; line-height: 1.2; text-align: left; white-space: nowrap; cursor: pointer;
+  position: relative; z-index: 1; min-width: 0; height: 38px; padding: 0 6px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 15px; color: var(--rail-ink);
+  font-family: var(--station-font); font-weight: 700; line-height: 1.2; white-space: nowrap; cursor: pointer;
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
 }
 .station-option input {
   position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer;
 }
-.station-option input:checked ~ span { color: var(--pill-ink); }
-.station-option:has(input:focus-visible) { outline: 1.5px solid var(--focus-ring); outline-offset: 2px; }
+.station-option input:checked ~ .opt-name { color: var(--pill-ink); }
+.station-option:has(input:focus-visible) { outline: 1.5px solid var(--focus-ring); outline-offset: 1px; }
 .station-option .opt-name {
   display: block; font-family: var(--station-font); font-size: 15px; font-weight: 700;
-  letter-spacing: .02em; line-height: 1.3; color: inherit;
+  letter-spacing: .04em; line-height: 1.3; color: inherit; transition: color .18s ease;
 }
-.station-option .opt-dir {
-  display: block; font-family: var(--sans); font-size: 10.5px; font-weight: 500;
-  letter-spacing: .02em; line-height: 1.3; color: inherit; opacity: .7;
+
+/* 方向：两段式，终点站不可选的方向会置灰禁用 */
+.direction-switch {
+  --direction-gap: 3px;
+  position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--direction-gap); width: 100%; padding: var(--direction-gap);
+  border-radius: 15px; background: var(--rail-bg);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 228, .08), inset 0 -1px 0 rgba(0, 0, 0, .12), 0 0 0 1px var(--rail-line);
 }
+.direction-pill {
+  grid-column: 1; grid-row: 1; border-radius: 12px; pointer-events: none;
+  background: var(--option-selected-bg); border: 1px solid var(--option-selected-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+  transform: translateX(calc(var(--direction-index, 0) * (100% + var(--direction-gap))));
+  transition: transform .22s cubic-bezier(.2, .85, .3, 1.05);
+}
+.direction-option {
+  position: relative; z-index: 1; min-width: 0; height: 32px; padding: 0 6px;
+  display: flex; align-items: center; justify-content: center; border-radius: 12px;
+  color: var(--rail-ink); font-family: var(--sans); font-size: 11.5px; font-weight: 600;
+  letter-spacing: .07em; line-height: 1.2; white-space: nowrap; cursor: pointer;
+  transition: color .18s ease, opacity .18s ease;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.direction-option input {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer;
+}
+.direction-option input:checked ~ span { color: var(--option-accent); }
+.direction-option input:disabled { cursor: not-allowed; }
+.direction-option.is-disabled { opacity: .34; cursor: not-allowed; }
+.direction-option:has(input:focus-visible) { outline: 1.5px solid var(--focus-ring); outline-offset: 1px; }
+.direction-option span { display: block; }
 
 /* ---------- 主玻璃卡（支持折射时由内联 SVG 滤镜覆盖默认模糊） ---------- */
 .hero {
@@ -756,6 +811,8 @@ html[data-standalone="true"] .app-main {
 @media (max-width: 380px) {
   .app-main { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
   .hero-body { padding: 22px 20px 18px; }
+  .station-option .opt-name { font-size: 14.5px; letter-spacing: .03em; }
+  .preset-chip { font-size: 10.5px; padding: 0 7px; }
   .app-shell[data-theme="obsidian"] { --time-size: 100px; }
   .app-shell[data-theme="porcelain"] { --time-size: 96px; }
   .app-shell[data-theme="heritage"] { --time-size: 94px; }
@@ -796,10 +853,17 @@ html[data-standalone="true"] .app-main {
   .brand-sub { letter-spacing: .1em; font-size: 9px; }
   .clock-time { font-size: 19px; }
   .clock-date { font-size: 9px; letter-spacing: 0; }
-  .station-switch { --station-gap: 4px; margin-bottom: 11px; }
-  .station-option { height: 58px; padding: 0 10px; }
-  .station-option .opt-name { font-size: 14px; }
-  .station-option .opt-dir { font-size: 9.5px; }
+  .route-picker { gap: 5px; margin-bottom: 10px; }
+  .preset-row { gap: 4px; min-height: 28px; }
+  .preset-label { padding-left: 2px; font-size: 9.5px; }
+  .preset-chip { height: 28px; padding: 0 6px; gap: 4px; font-size: 10px; }
+  .station-grid { --grid-gap: 3px; border-radius: 18px; }
+  .station-grid-pill { border-radius: 13px; }
+  .station-option { height: 35px; padding: 0 4px; border-radius: 13px; }
+  .station-option .opt-name { font-size: 14px; letter-spacing: .02em; }
+  .direction-switch { --direction-gap: 2px; border-radius: 13px; }
+  .direction-pill { border-radius: 10px; }
+  .direction-option { height: 30px; padding: 0 4px; border-radius: 10px; font-size: 10.5px; letter-spacing: .03em; }
   .hero-body { padding: 19px 16px 16px; }
   .hero { border-radius: 28px; }
   .hero-overline { letter-spacing: .26em; text-indent: .26em; font-size: 9.5px; }
@@ -824,7 +888,11 @@ html[data-standalone="true"] .app-main {
 /* 短屏：收紧纵向留白，避免小屏 iPhone 需要滚动 */
 @media (max-height: 700px) {
   .app-header { margin-bottom: 10px; min-height: 40px; }
-  .station-switch { margin-bottom: 10px; }
+  .route-picker { gap: 5px; margin-bottom: 9px; }
+  .preset-row { min-height: 28px; }
+  .preset-chip { height: 28px; }
+  .station-option { height: 35px; }
+  .direction-option { height: 30px; }
   .hero-body { padding-top: 20px; padding-bottom: 17px; }
   .hero-main { padding: 3px 0 6px; }
   .count-row { margin-top: 12px; padding-top: 5px; padding-bottom: 5px; }
@@ -841,6 +909,13 @@ html[data-standalone="true"] .app-main {
   .app-shell[data-theme="porcelain"] { --time-size: 80px; }
   .app-shell[data-theme="heritage"] { --time-size: 78px; }
   .app-shell[data-theme="titanium"] { --time-size: 72px; }
+  .route-picker { gap: 4px; margin-bottom: 8px; }
+  .preset-row { min-height: 26px; }
+  .preset-chip { height: 26px; }
+  .station-grid { --grid-gap: 3px; }
+  .station-option { height: 32px; }
+  .station-option .opt-name { font-size: 14px; }
+  .direction-option { height: 28px; }
   .hero-body { padding-top: 16px; padding-bottom: 14px; }
   .tray { padding: 10px 0; }
   .hero-main { padding: 2px 0 4px; }
@@ -856,7 +931,7 @@ html[data-standalone="true"] .app-main {
 
 /* 减少动画偏好 */
 @media (prefers-reduced-motion: reduce) {
-  .station-switch::before, .station-option span { transition: none; }
+  .station-grid-pill, .direction-pill, .station-option span, .direction-option, .preset-chip { transition: none; }
   *, *::before, *::after {
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
@@ -869,7 +944,9 @@ html[data-standalone="true"] .app-main {
 @media (prefers-reduced-transparency: reduce) {
   .hero-refract { display: none; }
   .app-shell[data-theme] .hero-tint { background: var(--hero-solid); }
-  .station-switch,
+  .station-grid,
+  .direction-switch,
+  .preset-chip,
   .count-row,
   .tray,
   .theme-trigger,

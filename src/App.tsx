@@ -1,16 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, ChevronUp, Smartphone, X } from 'lucide-react';
 import {
+  DIRECTION_LABELS,
+  S1_STATIONS,
   S1_TIMETABLE,
   getDayType,
   getNextTrain,
   formatTime,
   getTimePeriodLabel,
   type DayType,
+  type Direction,
 } from './data/timetable';
 import { createGlass, engine, type GlassController, type GlassOptions } from './lib/liquid-glass.js';
-import { StationSwitch } from './components/StationSwitch';
-import type { StationOption } from './components/StationSwitch';
+import { StationPicker } from './components/StationPicker';
+import type { StationOption, StationPreset } from './components/StationPicker';
 import {
   THEMES,
   THEME_STORAGE_KEY,
@@ -21,13 +24,10 @@ import {
 import './App.css';
 
 type StationId = string;
-type Direction = 'toApplePark' | 'toStoneFactory';
 
-interface Station extends StationOption {
-  id: StationId;
-  name: string;
+interface Selection {
+  stationId: StationId;
   direction: Direction;
-  directionLabel: string;
 }
 
 interface TrainInfo {
@@ -39,9 +39,12 @@ interface TrainInfo {
   nextTrainAt: number;
 }
 
-const STATIONS: Station[] = [
-  { id: 'jinanqiao', name: '金安桥站', direction: 'toStoneFactory', directionLabel: '往石厂方向' },
-  { id: 'qiaohuying', name: '桥户营站', direction: 'toApplePark', directionLabel: '往苹果园方向' },
+const STATIONS: StationOption[] = S1_STATIONS;
+
+// 原有的两个固定站点，保留为一键直达的快捷入口。
+const PRESETS: StationPreset[] = [
+  { stationId: 'jinanqiao', direction: 'toStoneFactory' },
+  { stationId: 'qiaohuying', direction: 'toApplePark' },
 ];
 
 /**
@@ -60,10 +63,12 @@ const HERO_OPTICS: GlassOptions = {
   specularWidth: 1.4,
 };
 
-// 默认站点：早上（4:00–12:00）打开 → 桥户营站；其余时间 → 金安桥站
-function getDefaultStation(now: Date): StationId {
+// 默认站点：早上（4:00–12:00）打开 → 桥户营站往苹果园；其余时间 → 金安桥站往石厂
+function getDefaultSelection(now: Date): Selection {
   const hour = now.getHours();
-  return hour >= 4 && hour < 12 ? 'qiaohuying' : 'jinanqiao';
+  return hour >= 4 && hour < 12
+    ? { stationId: 'qiaohuying', direction: 'toApplePark' }
+    : { stationId: 'jinanqiao', direction: 'toStoneFactory' };
 }
 
 function formatWaitTime(waitMinutes: number): string {
@@ -147,7 +152,7 @@ function WallArt({ theme }: { theme: ThemeId }) {
 }
 
 function App() {
-  const [selectedStation, setSelectedStation] = useState<StationId>(() => getDefaultStation(new Date()));
+  const [selection, setSelection] = useState<Selection>(() => getDefaultSelection(new Date()));
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [showInstallHint, setShowInstallHint] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -351,9 +356,11 @@ function App() {
     return () => clearInterval(timer);
   }, []);
 
-  const station = STATIONS.find((s) => s.id === selectedStation) ?? STATIONS[0];
-  const currentDirection = station.direction;
-  const currentDirectionLabel = station.directionLabel;
+  const station = STATIONS.find((s) => s.id === selection.stationId) ?? STATIONS[0];
+  const currentDirection: Direction = station.directions.includes(selection.direction)
+    ? selection.direction
+    : station.directions[0];
+  const currentDirectionLabel = DIRECTION_LABELS[currentDirection];
   const currentDayType: DayType = getDayType(currentTime);
   const currentDayLabel = currentDayType === 'weekday' ? '工作日' : '双休日';
   const timePeriod = getTimePeriodLabel(currentTime.getHours());
@@ -362,7 +369,7 @@ function App() {
 
   // 下一趟列车 + 后续三班
   const { trainInfo, upcoming } = useMemo(() => {
-    const entry = S1_TIMETABLE.find((s) => s.stationId === selectedStation);
+    const entry = S1_TIMETABLE.find((s) => s.stationId === selection.stationId);
     const timetable = entry?.[currentDirection]?.[currentDayType] ?? [];
     const result = getNextTrain(currentTime, timetable);
 
@@ -392,16 +399,16 @@ function App() {
       .map((t) => formatClock(t.hours * 60 + t.minutes));
 
     return { trainInfo: info, upcoming: upcomingTimes };
-  }, [currentTime, selectedStation, currentDirection, currentDayType]);
+  }, [currentTime, selection.stationId, currentDirection, currentDayType]);
 
   // 明日首班车（运营结束后显示）
   const tomorrowFirst = useMemo(() => {
-    const entry = S1_TIMETABLE.find((s) => s.stationId === selectedStation);
+    const entry = S1_TIMETABLE.find((s) => s.stationId === selection.stationId);
     const tomorrow = new Date(currentTime);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const first = entry?.[currentDirection]?.[getDayType(tomorrow)]?.[0];
     return first ? formatClock(first.hours * 60 + first.minutes) : '--:--';
-  }, [selectedStation, currentDirection, currentTime]);
+  }, [selection.stationId, currentDirection, currentTime]);
 
   // 真正按秒递减的倒计时（由绝对到站时间推算）
   const countdownSeconds = trainInfo
@@ -451,11 +458,23 @@ function App() {
           </div>
         </header>
 
-        {/* 站点切换 */}
-        <StationSwitch stations={STATIONS} value={selectedStation} onChange={setSelectedStation} />
+        {/* 站点与方向：全部 8 站自由组合，同时保留两个固定站点快捷入口 */}
+        <StationPicker
+          stations={STATIONS}
+          stationId={selection.stationId}
+          direction={currentDirection}
+          presets={PRESETS}
+          onSelect={(stationId, direction) => setSelection({ stationId, direction })}
+        />
 
         {/* 下一趟列车 */}
-        <section className="hero" ref={heroRef} aria-label={trainInfo ? '下一趟列车' : '今日运营已结束'}>
+        <section
+          className="hero"
+          ref={heroRef}
+          aria-label={trainInfo
+            ? `${station.name}站 ${currentDirectionLabel} 下一趟列车`
+            : `${station.name}站 ${currentDirectionLabel} 今日运营已结束`}
+        >
           <div className="hero-refract" ref={refractRef} aria-hidden="true">
             <div className="wall-copy">
               <WallArt theme={theme} />
